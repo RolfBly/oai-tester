@@ -71,7 +71,7 @@ Open de spiekbrief met **Open spiekbrief** in de tool, of dubbelklik op `spiekbr
 - Het antwoord wordt niet gevalideerd tegen het OAI-PMH-schema. De tool controleert alleen of het geldige XML is en meldt of het root-element `OAI-PMH` is en of er foutcodes in staan.
 - Er wordt alleen met `GET` gewerkt, zoals OAI-PMH dat voorschrijft. Er is een wachttijd van 60 seconden en een grens van 20 MB per antwoord.
 - `server.py` haalt elke `http(s)`-URL op die je invult. Dat is bewust, zodat je ook servers op je eigen netwerk of `localhost` kunt testen. 
-- `server.py` werkt met en accepteert 3 _endpoints_. Deze accepteren alleen verzoeken met hostnaam `127.0.0.1` of `localhost` en een eigen header die andere websites niet kunnen meesturen. **Draai de tool alleen lokaal**. Het tooltje is niet bedoeld om op een gedeelde computer binnen een netwerk te worden gebruikt. 
+- `server.py` heeft 4 _endpoints_: `/fetch`, `/baseurls`, `/spiekbrief` en `/spiekbrief.html`. Alle vier accepteren alleen verzoeken met hostnaam `127.0.0.1` of `localhost`. `/fetch`, `/baseurls` en `/spiekbrief` vereisen daarnaast een eigen header die andere websites niet kunnen meesturen. `/spiekbrief.html` toont alleen de spiekbrief en mag geen scripts uitvoeren. **Draai de tool alleen lokaal**. Het tooltje is niet bedoeld om op een gedeelde computer binnen een netwerk te worden gebruikt. 
 - De tool stuurt alleen verzoeken naar de BaseURL die je invult, met de `User-Agent` `OAI-tester/1.0`.
 - Voor meer informatie over veiligheid zie SECURITY.md, in deze repository.
 
