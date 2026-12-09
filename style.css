@@ -1,0 +1,28 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: #000; color: #ddd; margin: 0; padding: 12px; height: 100vh; display: flex; flex-direction: column; gap: 8px; font: 14px system-ui, sans-serif; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+label { display: flex; flex-direction: column; gap: 2px; }
+label.check { flex-direction: row; align-items: center; }
+.grow { flex: 1; }
+input:not([type=checkbox]), button { font: inherit; padding: 4px 8px; }
+input:not([type=checkbox]) { font-family: Consolas, monospace; background: #111; color: #ddd; border: 1px solid #666; }
+#status { min-height: 1.4em; white-space: pre-wrap; }
+.error { color: #ff7b7b; }
+#output { flex: 1; min-height: 200px; margin: 0; overflow: auto; border: 1px solid #666; padding: 8px 8px 8px 20px; font: 13px/1.45 Consolas, monospace; background: #1c1b22; color: #fbfbfe; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* XML-weergave, kleuren zoals de donkere XML-viewer van Firefox */
+.tag { color: #ff6666; font-weight: bold; }
+.attr { font-weight: bold; }
+.value { color: #99c8ff; }
+.comment, .declaration { color: #9a9aa5; }
+.node { position: relative; }
+.children { margin-left: 2ch; }
+.toggle { position: absolute; left: -2ch; width: 2ch; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
+.toggle::before { content: "−"; }
+.collapsed > .toggle::before { content: "+"; }
+.collapsed > .children { display: none; }
+.dots { display: none; }
+.collapsed > .dots { display: inline; }
+.link { cursor: pointer; text-decoration: underline; color: #8ab4f8; }
+a { color: #8ab4f8; align-self: center; }

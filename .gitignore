@@ -1,0 +1,8 @@
+# Persoonlijke gegevens van de gebruiker, worden door de tool zelf aangemaakt
+baseurls.json
+spiekbrief.json
+*spiekbrief.html
+
+# Tijdelijke bestanden
+*.tmp
+__pycache__/

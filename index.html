@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>OAI-tester</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="row">
+  <label class="grow">BaseURL <input id="base" type="url" list="baseurls" placeholder="https://voorbeeld.nl/oai"></label>
+  <datalist id="baseurls"></datalist>
+  <button id="forget" title="Haal deze BaseURL uit baseurls.json">Vergeet</button>
+</div>
+<div class="row">
+  <label>metadataPrefix <input id="metadataPrefix" value="oai_dc"></label>
+  <label>set <input id="set"></label>
+  <label>from <input id="from" placeholder="2026-01-01"></label>
+  <label>until <input id="until" placeholder="2026-12-31"></label>
+  <label class="grow">identifier <input id="identifier"></label>
+  <label class="check"><input id="setInGetRecord" type="checkbox"> set meesturen bij GetRecord (niet standaard)</label>
+</div>
+<div class="row" id="verbs">
+  <button data-verb="Identify">1. Identify</button>
+  <button data-verb="ListMetadataFormats">2. ListMetadataFormats</button>
+  <button data-verb="ListSets">3. ListSets</button>
+  <button data-verb="ListIdentifiers">4. ListIdentifiers</button>
+  <button data-verb="ListRecords">5. ListRecords</button>
+  <button data-verb="GetRecord">6. GetRecord</button>
+  <button id="next" disabled>Volgende pagina (resumptionToken)</button>
+</div>
+<form class="row" id="manual">
+  <label class="grow">Verzonden URL (aanpasbaar) <input id="url"></label>
+  <button>Verstuur</button>
+</form>
+<div class="row">
+  <label class="grow">Notitie voor de spiekbrief (optioneel) <input id="note" maxlength="200"></label>
+  <button id="addCheat" disabled title="Beschikbaar na een geslaagd OAI-antwoord">Voeg URL toe aan spiekbrief</button>
+  <a href="/spiekbrief.html" target="_blank">Open spiekbrief</a>
+</div>
+<div id="status"></div>
+<div id="output"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Argumenten per verb volgens OAI-PMH 2.0.
+const ARGS = {
+  Identify: [],
+  ListMetadataFormats: ["identifier"],
+  ListSets: [],
+  ListIdentifiers: ["metadataPrefix", "set", "from", "until"],
+  ListRecords: ["metadataPrefix", "set", "from", "until"],
+  GetRecord: ["identifier", "metadataPrefix"],
+};
+
+let nextUrl = "";
+let latest = 0;
+let sentAt = "";
+let savedBase = "";
+let goodUrl = ""; // de URL van het laatste geslaagde antwoord, geschikt voor de spiekbrief
+let timer;
+
+function buildUrl(params) {
+  const base = $("base").value.trim();
+  const glue = !base.includes("?") ? "?" : /[?&]$/.test(base) ? "" : "&";
+  return base + glue + new URLSearchParams(params);
+}
+
+function runVerb(verb) {
+  if (!$("base").value.trim()) return show("Vul eerst een BaseURL in.", true);
+  const names = [...ARGS[verb]];
+  if (verb === "GetRecord" && $("setInGetRecord").checked) names.unshift("set");
+  const params = { verb };
+  for (const name of names) {
+    const value = $(name).value.trim();
+    if (value) params[name] = value;
+  }
+  send(buildUrl(params));
+}
+
+function show(message, isError) {
+  $("status").textContent = message;
+  $("status").className = isError ? "error" : "";
+}
+
+async function send(url) {
+  const id = ++latest;
+  $("url").value = url;
+  $("output").textContent = "";
+  $("next").disabled = true;
+  goodUrl = "";
+  $("addCheat").disabled = true;
+  const start = Date.now();
+  sentAt = "Verzonden om " + new Date(start).toLocaleTimeString("nl-NL");
+  const tick = () => show(`${sentAt} · bezig… ${Math.floor((Date.now() - start) / 1000)} s`);
+  clearInterval(timer);
+  tick();
+  timer = setInterval(tick, 1000);
+  try {
+    const response = await fetch("/fetch?" + new URLSearchParams({ url }), { headers: { "X-OAI-Tester": "1" } });
+    const bytes = await response.arrayBuffer();
+    if (id !== latest) return; // er is intussen een nieuwer verzoek
+    clearInterval(timer);
+    if (!response.ok) return show(`${sentAt} · ophalen mislukt: ` +new TextDecoder().decode(bytes), true);
+    render(url, response.headers, bytes);
+  } catch (error) {
+    if (id !== latest) return;
+    clearInterval(timer);
+    show(`${sentAt} · fout: ${error.message}`, true);
+  }
+}
+
+function decode(bytes, contentType) {
+  const head = new TextDecoder("latin1").decode(bytes.slice(0, 200));
+  const charset = /charset="?([\w.:-]+)/i.exec(contentType)?.[1]
+    || /<\?xml[^>]*encoding=["']([\w.:-]+)/.exec(head)?.[1];
+  try { return new TextDecoder(charset || "utf-8").decode(bytes); }
+  catch { return new TextDecoder().decode(bytes); }
+}
+
+function render(url, headers, bytes) {
+  const status = headers.get("X-Upstream-Status");
+  const type = headers.get("X-Upstream-Type");
+  const finalUrl = headers.get("X-Upstream-Url");
+  const text = decode(bytes, type);
+  const info = [`${sentAt} · HTTP ${status} · ${headers.get("X-Upstream-Ms")} ms · ${bytes.byteLength} bytes · ${type}`];
+  const attempts = headers.get("X-Upstream-Attempts");
+  if (attempts > 1) info.push(`Let op: DNS-opzoeking mislukte eerst; gelukt bij poging ${attempts}.`);
+  if (finalUrl !== new URL(url).href) info.push("Doorgestuurd naar: " + finalUrl);
+
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) {
+    $("output").textContent = text;
+    info.push("Geen geldige XML; hieronder de ruwe tekst.");
+    return show(info.join("\n"), true);
+  }
+
+  const find = name => [...doc.getElementsByTagNameNS("*", name)];
+  const errors = find("error").filter(e => e.parentNode === doc.documentElement);
+  for (const e of errors) info.push(`OAI-fout ${e.getAttribute("code")}: ${e.textContent}`);
+  if (doc.documentElement.localName !== "OAI-PMH") info.push("Let op: het root-element is niet OAI-PMH.");
+  else if (status === "200") {
+    // Bewaar de BaseURL pas als een echt OAI-antwoord bevestigt dat hij werkt.
+    const base = $("base").value.trim();
+    if (base && base !== savedBase && url.startsWith(base)) {
+      savedBase = base;
+      changeBaseUrls({ add: base });
+    }
+  }
+
+  const token = find("resumptionToken")[0]?.textContent.trim();
+  if (token) {
+    const verb = new URL(url).searchParams.get("verb");
+    nextUrl = buildUrl({ verb, resumptionToken: token });
+    $("next").disabled = false;
+  }
+
+  const declaration = /^\uFEFF?\s*(<\?xml\s[^>]*\?>)/.exec(text)?.[1];
+  const nodes = [...doc.childNodes].map(renderNode);
+  if (declaration) nodes.unshift(el("div", "declaration", declaration));
+  if (status === "200" && doc.documentElement.localName === "OAI-PMH" && !errors.length) {
+    goodUrl = url;
+    $("addCheat").disabled = false;
+  }
+  $("output").replaceChildren(...nodes);
+  $("output").scrollTo(0, 0);
+  show(info.join("\n"), status >= "400" || errors.length > 0);
+}
+
+// XML-weergave: bouwt de boom op met gekleurde, inklapbare elementen.
+function el(tag, className, ...children) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.append(...children);
+  return element;
+}
+
+function escapeXml(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+
+function startTag(node, close) {
+  const parts = ["<", el("span", "tag", node.tagName)];
+  for (const a of node.attributes) {
+    parts.push(" ", el("span", "attr", a.name), '="', el("span", "value", escapeXml(a.value).replace(/"/g, "&quot;")), '"');
+  }
+  parts.push(close);
+  return parts;
+}
+
+function endTag(node) {
+  return ["</", el("span", "tag", node.tagName), ">"];
+}
+
+// identifier en setSpec zijn aanklikbaar en vullen het bijbehorende veld.
+function textContent(node, text) {
+  const field = { identifier: "identifier", setSpec: "set" }[node.tagName];
+  if (!field) return escapeXml(text);
+  const link = el("span", "link", escapeXml(text));
+  link.title = "Neem over in veld " + field;
+  link.onclick = () => { $(field).value = text; };
+  return link;
+}
+
+function renderNode(node) {
+  if (node.nodeType === Node.TEXT_NODE) return el("div", "", escapeXml(node.data.trim()));
+  if (node.nodeType === Node.CDATA_SECTION_NODE) return el("div", "", "<![CDATA[" + node.data + "]]>");
+  if (node.nodeType === Node.COMMENT_NODE) return el("div", "comment", "<!--" + node.data + "-->");
+  if (node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) return el("div", "declaration", `<?${node.target} ${node.data}?>`);
+
+  const children = [...node.childNodes].filter(c => c.nodeType !== Node.TEXT_NODE || c.data.trim());
+  if (!children.length) return el("div", "", ...startTag(node, "/>"));
+  if (children.length === 1 && children[0].nodeType === Node.TEXT_NODE) {
+    return el("div", "", ...startTag(node, ">"), textContent(node, children[0].data), ...endTag(node));
+  }
+  const toggle = el("button", "toggle");
+  toggle.title = "In-/uitklappen";
+  const element = el("div", "node", toggle, ...startTag(node, ">"),
+    el("div", "children", ...children.map(renderNode)),
+    el("span", "dots", "\u2026"), ...endTag(node));
+  toggle.onclick = () => element.classList.toggle("collapsed");
+  return element;
+}
+
+$("verbs").addEventListener("click", e => {
+  if (e.target.dataset.verb) runVerb(e.target.dataset.verb);
+});
+$("next").onclick = () => send(nextUrl);
+$("manual").onsubmit = e => { e.preventDefault(); send($("url").value.trim()); };
+
+// Lijst met werkende BaseURL's, bewaard in baseurls.json naast server.py.
+async function changeBaseUrls(change) {
+  try {
+    const request = { headers: { "X-OAI-Tester": "1" } };
+    if (change) Object.assign(request, { method: "POST", body: JSON.stringify(change) });
+    const response = await fetch("/baseurls", request);
+    if (!response.ok) throw new Error(await response.text());
+    const options = (await response.json()).map(url => new Option("", url));
+    $("baseurls").replaceChildren(...options);
+  } catch (error) {
+    console.warn("baseurls.json:", error.message);
+  }
+}
+$("addCheat").onclick = async () => {
+  const button = $("addCheat");
+  const label = button.textContent;
+  button.disabled = true;
+  try {
+    const response = await fetch("/spiekbrief", {
+      method: "POST",
+      headers: { "X-OAI-Tester": "1" },
+      body: JSON.stringify({ url: goodUrl, note: $("note").value }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    button.textContent = "Toegevoegd ✓";
+    $("note").value = "";
+  } catch (error) {
+    button.textContent = "Mislukt: " + error.message;
+  }
+  setTimeout(() => { button.textContent = label; button.disabled = !goodUrl; }, 2500);
+};
+$("forget").onclick = () => {
+  const url = $("base").value.trim();
+  if (!url) return;
+  if (url === savedBase) savedBase = "";
+  changeBaseUrls({ remove: url });
+};
+changeBaseUrls();
+</script>
+</body>
+</html>
