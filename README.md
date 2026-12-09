@@ -75,3 +75,7 @@ Open de spiekbrief met **Open spiekbrief** in de tool, of dubbelklik op `spiekbr
 - De tool stuurt alleen verzoeken naar de BaseURL die je invult, met de `User-Agent` `OAI-tester/1.0`.
 - Voor meer informatie over veiligheid zie SECURITY.md, in deze repository.
 
+
+## Licentie
+
+MIT. Zie [LICENSE](LICENSE).
